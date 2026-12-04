@@ -131,10 +131,11 @@ export default function Layout({
           ? doctors
               .filter(
                 (d) =>
-                  d.name.toLowerCase().includes(q) ||
-                  (d.nameAr || '').toLowerCase().includes(q) ||
-                  d.spec.toLowerCase().includes(q) ||
-                  (d.specAr || '').toLowerCase().includes(q)
+                  (!isPatient || !d.approvalStatus || d.approvalStatus === 'approved') &&
+                  (d.name.toLowerCase().includes(q) ||
+                    (d.nameAr || '').toLowerCase().includes(q) ||
+                    d.spec.toLowerCase().includes(q) ||
+                    (d.specAr || '').toLowerCase().includes(q))
               )
               .slice(0, 3)
               .map((d) => ({

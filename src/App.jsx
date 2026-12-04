@@ -53,8 +53,15 @@ export default function App() {
   const [page, setPage] = usePersist('page', 'dash');
 
   const [users, setUsers] = usePersist('users', INITIAL_USERS);
-  // Always use the live account record so role/status changes apply immediately
-  const user = sessionUser ? users.find((u) => u.id === sessionUser.id && u.active !== false) || null : null;
+  // Always use the live approved & active account record so role/status changes apply immediately
+  const user = sessionUser
+    ? users.find(
+        (u) =>
+          u.id === sessionUser.id &&
+          u.active !== false &&
+          (!u.approvalStatus || u.approvalStatus === 'approved')
+      ) || null
+    : null;
   const [doctors, setDoctors] = usePersist('doctors', INITIAL_DOCTORS);
   const [patients, setPatients] = usePersist('patients', INITIAL_PATIENTS);
   const [appts, setAppts] = usePersist('appts', INITIAL_APPTS);
@@ -144,10 +151,20 @@ export default function App() {
     notify(`${t('welcomeDoctor')} ${loggedUser.name}`, 'ok');
   };
 
-  const handleRegisterPatient = (newUser, newPatient) => {
-    setPatients((prev) => [...prev, newPatient]);
-    setUsers((prev) => [...prev, newUser]);
-    notify(t('registerSuccess'), 'ok');
+  const handleRegisterAccount = (regRole, payload) => {
+    if (regRole === 'patient') {
+      setPatients((prev) => [...prev, payload.patient]);
+      setUsers((prev) => [...prev, payload.user]);
+      notify(t('registerSuccess'), 'ok');
+    } else if (regRole === 'doctor') {
+      setDoctors((prev) => [...prev, payload.doctor]);
+      setUsers((prev) => [...prev, payload.user]);
+      logActivity(`${t('pendingApproval')}: ${payload.user.name}`);
+      notify(t('doctorRegisterSubmitted'), 'ok');
+    } else if (regRole === 'admin') {
+      setUsers((prev) => [...prev, payload.user]);
+      notify(t('adminRegisterSuccessLogin'), 'ok');
+    }
   };
 
   const handleLogout = () => {
@@ -162,8 +179,9 @@ export default function App() {
         setLang={setLang}
         onLogin={handleLogin}
         users={users}
+        doctors={doctors}
         patients={patients}
-        onRegisterPatient={handleRegisterPatient}
+        onRegisterAccount={handleRegisterAccount}
       />
     );
   }
@@ -310,6 +328,7 @@ export default function App() {
             users={users}
             setUsers={setUsers}
             doctors={doctors}
+            setDoctors={setDoctors}
             currentUser={user}
             notify={notify}
             logActivity={logActivity}

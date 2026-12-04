@@ -9,7 +9,7 @@ import {
   StethoscopeIcon,
   UsersIcon,
 } from './Icons';
-import PatientRegister from './PatientRegister';
+import Register from './Register';
 
 const DEFAULT_IDENTIFIERS = {
   admin: 'admin@carehub.med',
@@ -23,8 +23,9 @@ export default function Login({
   setLang,
   onLogin,
   users,
+  doctors,
   patients,
-  onRegisterPatient,
+  onRegisterAccount,
 }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [accountType, setAccountType] = useState('admin'); // 'admin' | 'doctor' | 'patient'
@@ -71,23 +72,31 @@ export default function Login({
     setSuccessMsg('');
   };
 
-  const handleRegistered = (newUser, newPatient) => {
-    onRegisterPatient(newUser, newPatient);
+  const handleRegistered = (regRole, payload) => {
+    onRegisterAccount(regRole, payload);
     setMode('login');
-    setAccountType('patient');
-    setIdentifier(newUser.email);
+    setAccountType(regRole);
+    setIdentifier(payload.user.email || payload.user.username);
     setPassword('');
     setManualEdit(true);
     setError('');
     setForgotMsg('');
-    setSuccessMsg(t('registerSuccessLogin'));
+    setSuccessMsg(
+      regRole === 'doctor'
+        ? t('doctorRegisterSubmitted')
+        : regRole === 'admin'
+          ? t('adminRegisterSuccessLogin')
+          : t('registerSuccessLogin')
+    );
   };
 
   const demoUsers = users.filter((u) => {
     if (u.active === false) return false;
+    if (u.approvalStatus && u.approvalStatus !== 'approved') return false;
+    if (u.isDemo === false) return false;
     if (accountType === 'admin') return u.role === 'admin' || u.role === 'reception';
     if (accountType === 'doctor') return u.role === 'doctor';
-    return u.role === 'patient' && u.isDemo !== false;
+    return u.role === 'patient';
   });
 
   return (
@@ -154,12 +163,14 @@ export default function Login({
           </div>
 
           {mode === 'register' ? (
-            <PatientRegister
+            <Register
               t={t}
               lang={lang}
+              initialRole={accountType}
               users={users}
+              doctors={doctors}
               patients={patients}
-              onRegistered={handleRegistered}
+              onRegisterSuccess={handleRegistered}
               onBackToLogin={() => {
                 setMode('login');
                 setError('');
@@ -286,7 +297,10 @@ export default function Login({
                 </div>
 
                 {successMsg && (
-                  <div className="badge b-ok" style={{ padding: '8px 12px', borderRadius: 10, whiteSpace: 'normal' }}>
+                  <div
+                    className={`badge ${accountType === 'doctor' ? 'b-warn' : 'b-ok'}`}
+                    style={{ padding: '8px 12px', borderRadius: 10, whiteSpace: 'normal' }}
+                  >
                     {successMsg}
                   </div>
                 )}
@@ -314,7 +328,7 @@ export default function Login({
                   color: 'var(--mut)',
                 }}
               >
-                {t('newPatientPrompt')}{' '}
+                {t('noAccountPrompt')}{' '}
                 <button
                   type="button"
                   className="link-btn"
@@ -326,7 +340,7 @@ export default function Login({
                     setSuccessMsg('');
                   }}
                 >
-                  {t('registerAccount')}
+                  {t('createAccount')}
                 </button>
               </div>
 

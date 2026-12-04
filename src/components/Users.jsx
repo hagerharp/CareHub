@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { EditIcon, PlusIcon, ShieldIcon } from './Icons';
-import { Avatar, ConfirmDialog, EmptyState, Modal } from './UI';
+import { can } from '../permissions';
+import { api } from '../services';
+import { CheckCircleIcon, EditIcon, PlusIcon, ShieldIcon, XCircleIcon } from './Icons';
+import { Avatar, ConfirmDialog, DoctorAvatar, EmptyState, Modal } from './UI';
 
 const BLANK = {
   name: '',
@@ -21,13 +23,30 @@ const makeInitials = (name) =>
     .map((x) => x[0].toUpperCase())
     .join('');
 
-export default function Users({ t, lang, users, setUsers, doctors, currentUser, notify, logActivity }) {
+export default function Users({ t, lang, users, setUsers, doctors, setDoctors, currentUser, notify, logActivity }) {
   const [modal, setModal] = useState(null); // 'add' | 'edit'
   const [form, setForm] = useState(BLANK);
   const [toDelete, setToDelete] = useState(null);
   const [error, setError] = useState('');
 
+  const canReviewDoctors = currentUser?.role === 'admin' && can(currentUser?.role, 'user.manage');
   const activeAdmins = users.filter((u) => u.role === 'admin' && u.active !== false);
+  const pendingDoctors = users.filter((u) => u.role === 'doctor' && u.approvalStatus === 'pending');
+
+  const handleDoctorDecision = async (targetUser, decision) => {
+    const res = await api.reviewDoctorRegistration(users, doctors, currentUser, targetUser.id, decision);
+    if (!res.ok) {
+      notify(t(res.error), 'err');
+      return;
+    }
+    setUsers((prev) => prev.map((u) => (u.id === res.user.id ? res.user : u)));
+    if (res.doctor && setDoctors) {
+      setDoctors((prev) => prev.map((d) => (d.id === res.doctor.id ? res.doctor : d)));
+    }
+    const msgKey = decision === 'approved' ? 'doctorApprovedMsg' : 'doctorRejectedMsg';
+    logActivity(`${t(msgKey)}: ${targetUser.name}`);
+    notify(t(msgKey), 'ok');
+  };
 
   const openAdd = () => {
     setForm(BLANK);
@@ -113,6 +132,71 @@ export default function Users({ t, lang, users, setUsers, doctors, currentUser, 
         </button>
       </div>
 
+      {canReviewDoctors && pendingDoctors.length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card-title">
+            <span>{t('pendingDoctorApprovals')}</span>
+            <span className="badge b-warn">{pendingDoctors.length}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {pendingDoctors.map((u) => {
+              const doc = doctors.find((d) => d.id === u.doctorId);
+              return (
+                <div
+                  key={u.id}
+                  className="appt-meta-box"
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 240, flex: 1 }}>
+                    <DoctorAvatar doctor={doc || u} large />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong>{u.name}</strong>
+                        <span className="badge b-blue">{doc?.spec || u.title}</span>
+                        <span className="badge b-warn">{t('pendingApproval')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--mut)', marginTop: 3 }}>
+                        <bdi>{u.username}</bdi> · <bdi>{doc?.phone || u.phone || '-'}</bdi>
+                      </div>
+                      {doc && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--tx)', marginTop: 3 }}>
+                          <strong>{t('clinicInfoLabel')}:</strong> {doc.clinicName || '-'} ({doc.clinicAddress || '-'})
+                          {doc.degrees?.length > 0 && (
+                            <span> · <strong>{t('qualificationsLabel')}:</strong> {doc.degrees.join(', ')}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ok"
+                      onClick={() => handleDoctorDecision(u, 'approved')}
+                    >
+                      <CheckCircleIcon size={14} /> {t('approve')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger-soft"
+                      onClick={() => handleDoctorDecision(u, 'rejected')}
+                    >
+                      <XCircleIcon size={14} /> {t('reject')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="card">
         {users.length ? (
           <div className="table-wrap">
@@ -139,18 +223,41 @@ export default function Users({ t, lang, users, setUsers, doctors, currentUser, 
                     <td><bdi>{u.username}</bdi></td>
                     <td><span className="badge b-blue">{t(u.role)}</span></td>
                     <td>
-                      <span className={`badge ${u.active === false ? 'b-mut' : 'b-ok'}`}>
-                        {u.active === false ? t('inactive') : t('activeStatus')}
-                      </span>
+                      {u.approvalStatus === 'pending' ? (
+                        <span className="badge b-warn">{t('pendingApproval')}</span>
+                      ) : u.approvalStatus === 'rejected' ? (
+                        <span className="badge b-err">{t('rejectedStatus')}</span>
+                      ) : (
+                        <span className={`badge ${u.active === false ? 'b-mut' : 'b-ok'}`}>
+                          {u.active === false ? t('inactive') : t('activeStatus')}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button className="btn btn-sm" onClick={() => openEdit(u)}>
-                          <EditIcon size={14} /> {t('edit')}
-                        </button>
-                        <button className="btn btn-sm" onClick={() => toggleActive(u)}>
-                          {u.active === false ? t('activate') : t('deactivate')}
-                        </button>
+                        {canReviewDoctors && u.role === 'doctor' && u.approvalStatus === 'pending' ? (
+                          <>
+                            <button className="btn btn-sm btn-ok" onClick={() => handleDoctorDecision(u, 'approved')}>
+                              {t('approve')}
+                            </button>
+                            <button className="btn btn-sm btn-danger-soft" onClick={() => handleDoctorDecision(u, 'rejected')}>
+                              {t('reject')}
+                            </button>
+                          </>
+                        ) : canReviewDoctors && u.role === 'doctor' && u.approvalStatus === 'rejected' ? (
+                          <button className="btn btn-sm btn-ok" onClick={() => handleDoctorDecision(u, 'approved')}>
+                            {t('approve')}
+                          </button>
+                        ) : (
+                          <>
+                            <button className="btn btn-sm" onClick={() => openEdit(u)}>
+                              <EditIcon size={14} /> {t('edit')}
+                            </button>
+                            <button className="btn btn-sm" onClick={() => toggleActive(u)}>
+                              {u.active === false ? t('activate') : t('deactivate')}
+                            </button>
+                          </>
+                        )}
                         <button className="btn btn-sm btn-danger-soft" onClick={() => askDelete(u)}>
                           {t('delete')}
                         </button>

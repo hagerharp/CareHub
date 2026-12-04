@@ -33,6 +33,28 @@ const moderateText = (raw, { minLen = 5, maxLen = 500 } = {}) => {
   return { ok: true, clean };
 };
 
+const makeInitials = (name, stripDr = false) =>
+  (stripDr ? (name || '').replace(/^Dr\.\s*/i, '') : name || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0].toUpperCase())
+    .join('');
+
+const isEmailRegistered = (users, doctors, patients, email) => {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  return (
+    (users || []).some(
+      (u) =>
+        (u.username || '').toLowerCase() === cleanEmail ||
+        (u.email || '').toLowerCase() === cleanEmail
+    ) ||
+    (doctors || []).some((d) => (d.email || '').toLowerCase() === cleanEmail) ||
+    (patients || []).some((p) => (p.email || '').toLowerCase() === cleanEmail)
+  );
+};
+
 export const api = {
   // POST /auth/login (Demo frontend auth — replace with real JWT/session endpoint)
   login: async (users, identifier, password, accountType = null) => {
@@ -45,7 +67,6 @@ export const api = {
         u.password === password
     );
     if (!user) return delay({ ok: false, error: 'invalidCredentials' }, 350);
-    if (user.active === false) return delay({ ok: false, error: 'accountDisabled' }, 350);
     if (accountType) {
       const roleMatches =
         accountType === 'admin'
@@ -53,35 +74,141 @@ export const api = {
           : user.role === accountType;
       if (!roleMatches) return delay({ ok: false, error: 'wrongAccountType' }, 350);
     }
+    if (user.approvalStatus === 'pending') {
+      return delay({ ok: false, error: 'doctorPendingApproval' }, 350);
+    }
+    if (user.approvalStatus === 'rejected') {
+      return delay({ ok: false, error: 'doctorRegistrationRejected' }, 350);
+    }
+    if (user.active === false) return delay({ ok: false, error: 'accountDisabled' }, 350);
     return delay({ ok: true, user }, 350);
   },
 
-  // POST /auth/register (Demo frontend registration — replace with real backend endpoint)
-  registerPatient: async (users, patients, payload) => {
+  // POST /auth/register (Admin)
+  registerAdmin: async (users, doctors, patients, payload) => {
+    const cleanEmail = (payload.email || '').trim().toLowerCase();
+    const cleanName = (payload.name || '').trim();
+    if (cleanName.length < 2) return delay({ ok: false, error: 'invalidName' }, 250);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return delay({ ok: false, error: 'invalidEmail' }, 250);
+    }
+    if ((payload.password || '').length < 6) {
+      return delay({ ok: false, error: 'passwordShort' }, 250);
+    }
+    if (isEmailRegistered(users, doctors, patients, cleanEmail)) {
+      return delay({ ok: false, error: 'emailTaken' }, 300);
+    }
+
+    const now = Date.now();
+    const newUser = {
+      id: `u-admin-${now}`,
+      username: cleanEmail,
+      email: cleanEmail,
+      password: payload.password,
+      role: 'admin',
+      name: cleanName,
+      title: 'Administrator',
+      titleAr: 'مدير النظام',
+      active: true,
+      isDemo: false,
+      initials: makeInitials(cleanName) || 'AD',
+    };
+
+    return delay({ ok: true, user: newUser }, 350);
+  },
+
+  // POST /auth/register (Doctor — created with pending approval status)
+  registerDoctor: async (users, doctors, patients, payload) => {
+    const cleanEmail = (payload.email || '').trim().toLowerCase();
+    const cleanName = (payload.name || '').trim();
+    const cleanPhone = (payload.phone || '').trim();
+    const cleanSpec = (payload.spec || '').trim();
+    const cleanClinicName = (payload.clinicName || '').trim();
+    const cleanClinicAddress = (payload.clinicAddress || '').trim();
+    const degrees = (payload.qualifications || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (cleanName.length < 2) return delay({ ok: false, error: 'invalidName' }, 250);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return delay({ ok: false, error: 'invalidEmail' }, 250);
+    }
+    if (!/^[+\d\s()-]{8,20}$/.test(cleanPhone) || cleanPhone.replace(/\D/g, '').length < 8) {
+      return delay({ ok: false, error: 'invalidPhone' }, 250);
+    }
+    if ((payload.password || '').length < 6) {
+      return delay({ ok: false, error: 'passwordShort' }, 250);
+    }
+    if (cleanSpec.length < 2) return delay({ ok: false, error: 'invalidSpecialty' }, 250);
+    if (cleanClinicName.length < 2) return delay({ ok: false, error: 'invalidClinicName' }, 250);
+    if (cleanClinicAddress.length < 4) return delay({ ok: false, error: 'invalidClinicAddress' }, 250);
+    if (!degrees.length) return delay({ ok: false, error: 'invalidQualifications' }, 250);
+
+    if (isEmailRegistered(users, doctors, patients, cleanEmail)) {
+      return delay({ ok: false, error: 'emailTaken' }, 300);
+    }
+
+    const now = Date.now();
+    const doctorId = now;
+    const initials = makeInitials(cleanName, true) || 'DR';
+    const defaultSlots = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
+
+    const newDoctor = {
+      id: doctorId,
+      name: cleanName,
+      spec: cleanSpec,
+      phone: cleanPhone,
+      email: cleanEmail,
+      workingDays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'],
+      workingHours: '09:00 - 17:00',
+      consultationDuration: 30,
+      available: false,
+      approvalStatus: 'pending',
+      slots: defaultSlots,
+      initials,
+      photo: (payload.photo || '').trim(),
+      experienceYears: 0,
+      bio: '',
+      clinicName: cleanClinicName,
+      clinicAddress: cleanClinicAddress,
+      clinicPhotos: [],
+      degrees,
+      certificates: [],
+    };
+
+    const newUser = {
+      id: `u-doc-${now}`,
+      username: cleanEmail,
+      email: cleanEmail,
+      password: payload.password,
+      role: 'doctor',
+      doctorId,
+      name: cleanName,
+      title: cleanSpec,
+      phone: cleanPhone,
+      active: true,
+      approvalStatus: 'pending',
+      isDemo: false,
+      initials,
+    };
+
+    return delay({ ok: true, user: newUser, doctor: newDoctor }, 350);
+  },
+
+  // POST /auth/register (Patient)
+  registerPatient: async (users, patients, payload, doctors = []) => {
     const cleanEmail = (payload.email || '').trim().toLowerCase();
     const cleanName = (payload.fullName || '').trim();
     const cleanPhone = (payload.phone || '').trim();
 
-    const emailExists =
-      (users || []).some(
-        (u) =>
-          (u.username || '').toLowerCase() === cleanEmail ||
-          (u.email || '').toLowerCase() === cleanEmail
-      ) ||
-      (patients || []).some((p) => (p.email || '').toLowerCase() === cleanEmail);
-
-    if (emailExists) {
+    if (isEmailRegistered(users, doctors, patients, cleanEmail)) {
       return delay({ ok: false, error: 'emailTaken' }, 300);
     }
 
     const now = Date.now();
     const patientId = now;
-    const initials = cleanName
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((s) => s[0].toUpperCase())
-      .join('');
+    const initials = makeInitials(cleanName);
 
     const newPatient = {
       id: patientId,
@@ -117,6 +244,38 @@ export const api = {
     };
 
     return delay({ ok: true, user: newUser, patient: newPatient }, 350);
+  },
+
+  // POST /admin/doctors/:id/review (Only Admin can approve or reject doctor registrations)
+  reviewDoctorRegistration: async (users, doctors, actingUser, targetUserId, decision) => {
+    if (!actingUser || actingUser.role !== 'admin') {
+      return delay({ ok: false, error: 'unauthorizedAction' }, 200);
+    }
+    if (!['approved', 'rejected'].includes(decision)) {
+      return delay({ ok: false, error: 'unauthorizedAction' }, 200);
+    }
+    const targetUser = (users || []).find((u) => u.id === targetUserId && u.role === 'doctor');
+    if (!targetUser) {
+      return delay({ ok: false, error: 'none' }, 200);
+    }
+
+    const approved = decision === 'approved';
+    const updatedUser = {
+      ...targetUser,
+      approvalStatus: decision,
+      active: approved,
+    };
+
+    const targetDoctor = (doctors || []).find((d) => d.id === targetUser.doctorId) || null;
+    const updatedDoctor = targetDoctor
+      ? {
+          ...targetDoctor,
+          approvalStatus: decision,
+          available: approved,
+        }
+      : null;
+
+    return delay({ ok: true, user: updatedUser, doctor: updatedDoctor }, 250);
   },
 
   // POST /ai/chat

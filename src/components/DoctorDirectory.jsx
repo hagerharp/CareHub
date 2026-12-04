@@ -83,9 +83,10 @@ export default function DoctorDirectory({
     setEditError('');
   }, [selectedDoctorId]);
 
-  const specialties = [...new Set(doctors.map((d) => d.spec))];
+  const approvedDoctors = doctors.filter((d) => !d.approvalStatus || d.approvalStatus === 'approved');
+  const specialties = [...new Set(approvedDoctors.map((d) => d.spec))];
 
-  const filteredDoctors = doctors.filter((d) => {
+  const filteredDoctors = approvedDoctors.filter((d) => {
     const q = search.trim().toLowerCase();
     const matchQuery =
       !q ||

@@ -8,9 +8,11 @@ const PHONE_RE = /^[+\d\s()-]{8,20}$/;
 export default function PatientRegister({
   t,
   users,
+  doctors = [],
   patients,
   onRegistered,
   onBackToLogin,
+  embedded = false,
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
@@ -57,6 +59,7 @@ export default function PatientRegister({
             (u.username || '').toLowerCase() === email ||
             (u.email || '').toLowerCase() === email
         ) ||
+        (doctors || []).some((d) => (d.email || '').toLowerCase() === email) ||
         (patients || []).some((p) => (p.email || '').toLowerCase() === email);
       if (duplicate) errs.email = t('emailTaken');
     }
@@ -79,7 +82,7 @@ export default function PatientRegister({
     if (!validate()) return;
 
     setLoading(true);
-    const res = await api.registerPatient(users, patients, form);
+    const res = await api.registerPatient(users, patients, form, doctors);
     setLoading(false);
 
     if (!res.ok) {
@@ -98,10 +101,14 @@ export default function PatientRegister({
 
   return (
     <div>
-      <h1 style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>{t('registerTitle')}</h1>
-      <p style={{ margin: '0 0 16px', color: 'var(--mut)', fontSize: '0.88rem' }}>
-        {t('registerSubtitle')}
-      </p>
+      {!embedded && (
+        <>
+          <h1 style={{ margin: '0 0 6px', fontSize: '1.5rem' }}>{t('registerTitle')}</h1>
+          <p style={{ margin: '0 0 16px', color: 'var(--mut)', fontSize: '0.88rem' }}>
+            {t('registerSubtitle')}
+          </p>
+        </>
+      )}
 
       <div
         className="badge b-blue"
@@ -285,26 +292,28 @@ export default function PatientRegister({
         </button>
       </form>
 
-      <div
-        style={{
-          marginTop: 18,
-          paddingTop: 14,
-          borderTop: '1px solid var(--bd)',
-          textAlign: 'center',
-          fontSize: '0.85rem',
-          color: 'var(--mut)',
-        }}
-      >
-        {t('alreadyHaveAccount')}{' '}
-        <button
-          type="button"
-          className="link-btn"
-          style={{ fontSize: '0.85rem' }}
-          onClick={onBackToLogin}
+      {!embedded && (
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: '1px solid var(--bd)',
+            textAlign: 'center',
+            fontSize: '0.85rem',
+            color: 'var(--mut)',
+          }}
         >
-          {t('backToLogin')}
-        </button>
-      </div>
+          {t('alreadyHaveAccount')}{' '}
+          <button
+            type="button"
+            className="link-btn"
+            style={{ fontSize: '0.85rem' }}
+            onClick={onBackToLogin}
+          >
+            {t('backToLogin')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
